@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <link rel="manifest" href="manifest.json">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Study Buddy - Your Personal Tutor</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/9.1.2/marked.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    
+    <!-- Math Rendering (KaTeX) -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js" onload="renderMath(document.body);"></script>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        indigo: {
+                            950: '#1e1b4b',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        .chat-container::-webkit-scrollbar { width: 6px; }
+        .chat-container::-webkit-scrollbar-thumb { background-color: rgba(100, 116, 139, 0.2); border-radius: 10px; }
+        
+        .flashcard { perspective: 1000px; height: 160px; cursor: pointer; margin-bottom: 1rem; }
+        .flashcard-inner { position: relative; width: 100%; height: 100%; text-align: center; transition: transform 0.6s; transform-style: preserve-3d; }
+        .flashcard.flipped .flashcard-inner { transform: rotateY(180deg); }
+        .flashcard-front, .flashcard-back { position: absolute; width: 100%; height: 100%; backface-visibility: hidden; display: flex; align-items: center; justify-content: center; padding: 1.5rem; border-radius: 1.5rem; border: 2px solid; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1); }
+        
+        .flashcard-front { background: white; border-color: #e2e8f0; color: #1e293b; font-weight: 600; }
+        .flashcard-back { transform: rotateY(180deg); background-color: #f0f4ff; border-color: #c7d2fe; color: #3730a3; font-weight: 500; }
+        
+        .dark .flashcard-front { background: #1e293b; border-color: #334155; color: #f8fafc; }
+        .dark .flashcard-back { background: #312e81; border-color: #4338ca; color: #e0e7ff; }
+
+        /* Typing Animation */
+        .typing-indicator { display: flex; gap: 4px; padding: 12px 16px; border-radius: 20px; width: fit-content; }
+        .dot { width: 6px; height: 6px; background: #6366f1; border-radius: 50%; animation: bounce 1.4s infinite ease-in-out both; }
+        .dot:nth-child(1) { animation-delay: -0.32s; }
+        .dot:nth-child(2) { animation-delay: -0.16s; }
+        @keyframes bounce { 0%, 80%, 100% { transform: scale(0); } 40% { transform: scale(1); } }
+        
+        .fade-in { animation: fadeIn 0.3s ease-in; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+        /* Hide Scrollbar for Auth */
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+    </style>
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 min-h-screen font-sans transition-colors duration-300">
+
+    <!-- Authentication Screen -->
+    <div id="auth-screen" class="fixed inset-0 z-[100] bg-indigo-900 flex items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-[2.5rem] shadow-2xl p-8 md:p-10 transition-colors">
+            <div class="text-center mb-8">
+                <div class="inline-flex items-center justify-center w-16 h-16 bg-indigo-100 dark:bg-indigo-900/50 rounded-2xl text-indigo-600 mb-4">
+                    <i class="fas fa-graduation-cap text-3xl"></i>
+                </div>
+                <h2 class="text-2xl font-bold dark:text-white">Welcome to Lexis-AI study buddy</h2>
+                <p class="text-slate-500 dark:text-slate-400 text-sm mt-2" id="auth-subtitle">Login to your learning account</p>
+            </div>
+
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-xs font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500 mb-2">Email Address</label>
+                    <input type="email" id="auth-email" class="w-full bg-slate-50 dark:bg-slate-800 border-2 border-slate-100 dark:border-slate-700 rounded-2xl py-3 px-4 focus:outline-none focus:border-indigo-500 transition-all">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500 mb-2">Password</label>
+                    <input type="password" id="auth-password" class="w-full bg-slate-50 dark:bg-slate-800 border-2 border-slate-100 dark:border-slate-700 rounded-2xl py-3 px-4 focus:outline-none focus:border-indigo-500 transition-all">
+                </div>
+                <button id="auth-main-btn" onclick="handleAuth()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-4 rounded-2xl shadow-lg transition-all active:scale-95">
+                    Log In
+                </button>
+                <div class="text-center mt-6">
+                    <button onclick="toggleAuthMode()" id="auth-toggle-btn" class="text-indigo-600 dark:text-indigo-400 text-sm font-semibold">Don't have an account? Sign Up</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- App Screen (Hidden by default) -->
+    <div id="app-screen" class="hidden flex flex-col md:flex-row h-screen overflow-hidden">
+        
+        <!-- Sidebar -->
+        <aside id="sidebar" class="w-full md:w-72 bg-indigo-900 dark:bg-slate-950 text-white flex flex-col transition-all duration-300">
+            <div class="p-6">
+                <div class="flex items-center justify-between mb-2">
+                    <h1 class="text-2xl font-bold flex items-center gap-2">
+                        <i class="fas fa-graduation-cap text-indigo-400"></i> Lexis-AI
+                    </h1>
+                </div>
+                <p class="text-indigo-300 text-xs">Safe AI Learning for Students</p>
+            </div>
+            
+            <nav class="flex-1 px-4 space-y-4 overflow-y-auto no-scrollbar">
+                <div class="bg-indigo-800/40 dark:bg-slate-900/50 p-4 rounded-2xl border border-indigo-700/50 dark:border-slate-800 shadow-inner">
+                    <div class="flex justify-between items-center mb-2">
+                        <span class="text-[10px] uppercase font-bold text-indigo-300 tracking-widest">Focus Session</span>
+                        <i class="fas fa-hourglass-half text-indigo-400 text-xs"></i>
+                    </div>
+                    <div id="timer-display" class="text-3xl font-mono text-center mb-3">25:00</div>
+                    <div class="flex gap-2">
+                        <button onclick="toggleTimer()" id="timer-btn" class="flex-1 bg-white dark:bg-indigo-600 text-indigo-900 dark:text-white text-xs py-2 rounded-xl font-bold hover:opacity-90 transition-all shadow-sm">Start</button>
+                        <button onclick="resetTimer()" class="bg-indigo-700/50 text-white text-xs px-3 py-2 rounded-xl hover:bg-indigo-600 transition-all border border-indigo-600"><i class="fas fa-undo"></i></button>
+                    </div>
+                </div>
+
+                <button onclick="createNewChat()" class="w-full bg-indigo-500 hover:bg-indigo-400 dark:bg-indigo-600 dark:hover:bg-indigo-500 py-3 px-4 rounded-2xl flex items-center justify-center gap-2 transition-all shadow-lg font-semibold text-sm">
+                    <i class="fas fa-plus-circle"></i> New Session
+                </button>
+                
+                <div>
+                    <div class="text-[10px] font-bold text-indigo-400 uppercase tracking-widest mb-3 px-2">Recent Subjects</div>
+                    <div id="history-list" class="space-y-1">
+                        <!-- History injected here -->
+                    </div>
+                </div>
+            </nav>
+
+            <div class="p-4 bg-indigo-950/50 dark:bg-slate-900/80 border-t border-indigo-800 dark:border-slate-800">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-2 overflow-hidden">
+                        <div class="w-8 h-8 rounded-full bg-indigo-700 flex items-center justify-center shrink-0">
+                            <i class="fas fa-user text-xs"></i>
+                        </div>
+                        <div class="truncate">
+                            <p id="user-display-name" class="text-[10px] font-bold truncate">Student</p>
+                            <button onclick="signOutUser()" class="text-[9px] text-indigo-400 hover:text-white">Sign Out</button>
+                        </div>
+                    </div>
+                    <button onclick="toggleTheme()" class="w-8 h-8 rounded-lg bg-indigo-800 dark:bg-slate-800 flex items-center justify-center hover:bg-indigo-700 transition-colors">
+                        <i id="theme-icon" class="fas fa-moon"></i>
+                    </button>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="flex-1 flex flex-col h-screen overflow-hidden">
+            <header class="h-16 border-b dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between px-6 shrink-0 shadow-sm z-10">
+                <div class="flex items-center gap-4">
+                    <div id="status-dot" class="w-2 h-2 rounded-full bg-green-500 animate-pulse"></div>
+                    <h2 id="current-topic" class="font-bold text-slate-800 dark:text-slate-100 truncate max-w-[200px] md:max-w-md">Let's Study</h2>
+                </div>
+                <div class="flex gap-2">
+                    <button onclick="generateFlashcards()" class="group flex items-center gap-2 text-xs bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-900/50 px-4 py-2 rounded-xl hover:bg-amber-100 dark:hover:bg-amber-900/30 transition-all font-bold">
+                        <i class="fas fa-bolt text-amber-500"></i> 
+                        <span class="hidden sm:inline">Get Flashcards</span>
+                    </button>
+                </div>
+            </header>
+
+            <!-- Chat Area -->
+            <div id="chat-container" class="flex-1 overflow-y-auto p-4 md:p-8 space-y-6 bg-slate-50/50 dark:bg-slate-950">
+                <!-- Welcome Message -->
+                <div class="flex justify-start">
+                    <div class="max-w-[85%] md:max-w-[70%] bg-white dark:bg-slate-900 p-5 rounded-3xl rounded-tl-none shadow-sm border border-slate-100 dark:border-slate-800">
+                        <p class="text-slate-700 dark:text-slate-300 leading-relaxed">Hi! I'm your AI Study Assistant. I'm ready to help you learn safely and clearly. What are we working on today?</p>
+                    </div>
+                </div>
+            </div>
+
+            <div id="flashcard-overlay" class="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-[110] hidden flex items-center justify-center p-4">
+                <div class="bg-white dark:bg-slate-900 w-full max-w-lg rounded-[2.5rem] p-8 shadow-2xl relative">
+                    <button onclick="closeFlashcards()" class="absolute top-6 right-6 text-slate-400 hover:text-slate-600 text-xl"><i class="fas fa-times-circle"></i></button>
+                    <div class="text-center mb-8">
+                        <h3 class="font-extrabold text-2xl text-slate-800 dark:text-white">Study Cards</h3>
+                        <p class="text-slate-500 dark:text-slate-400 text-sm">Review what you just learned!</p>
+                    </div>
+                    <div id="flashcards-content" class="space-y-4 max-h-[50vh] overflow-y-auto pr-2 no-scrollbar"></div>
+                </div>
+            </div>
+
+            <!-- Input Area -->
+            <footer class="p-6 bg-white dark:bg-slate-900 border-t dark:border-slate-800 shrink-0">
+                <div class="max-w-4xl mx-auto flex items-end gap-3">
+                    <div class="flex-1 relative">
+                        <textarea id="user-input" rows="1" 
+                            class="w-full border-2 border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-2xl py-4 pl-6 pr-14 focus:outline-none focus:border-indigo-500 transition-all shadow-inner"
+                            placeholder="Ask a study question..."></textarea>
+                    </div>
+                    <button id="send-btn" 
+                        class="bg-indigo-600 text-white w-14 h-14 rounded-2xl flex items-center justify-center hover:bg-indigo-700 transition-all shadow-lg active:scale-95">
+                        <i class="fas fa-paper-plane text-lg"></i>
+                    </button>
+                </div>
+                <p class="text-center text-[10px] text-slate-400 mt-4 font-medium uppercase tracking-widest">Safe & Educational Assistant for Students</p>
+            </footer>
+        </main>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, onSnapshot, doc, setDoc, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- CONFIG ---  //PASTE YOUR FIREBASE CONFIG HERE
+        const firebaseConfig = {
+  apiKey: "  ",
+  authDomain: "  ",
+  projectId: "  ",
+  storageBucket: "  ",
+  messagingSenderId: "  ",
+  appId: "  ",
+  measurementId: "  "
+};
+        
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'study-buddy-pro';
+        let geminiKey = localStorage.getItem('study_buddy_gemini_key') || "PASTE_YOUR_GEMINI_KEY_HERE";
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        let currentUser = null;
+        let currentChatId = 'session-' + Date.now();
+        let lastAiResponse = "";
+        let isSignUpMode = false;
+
+        // --- THEME ENGINE ---
+        window.toggleTheme = () => {
+            const html = document.documentElement;
+            const icon = document.getElementById('theme-icon');
+            if (html.classList.contains('dark')) {
+                html.classList.remove('dark');
+                icon.className = 'fas fa-moon';
+                localStorage.theme = 'light';
+            } else {
+                html.classList.add('dark');
+                icon.className = 'fas fa-sun';
+                localStorage.theme = 'dark';
+            }
+        };
+
+        // Initialize Theme
+        if (localStorage.theme === 'dark' || (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+            document.documentElement.classList.add('dark');
+            const icon = document.getElementById('theme-icon');
+            if (icon) icon.className = 'fas fa-sun';
+        }
+
+        // --- AUTH LOGIC ---
+        window.toggleAuthMode = () => {
+            isSignUpMode = !isSignUpMode;
+            document.getElementById('auth-subtitle').innerText = isSignUpMode ? "Create a new student account" : "Login to your learning account";
+            document.getElementById('auth-main-btn').innerText = isSignUpMode ? "Sign Up" : "Log In";
+            document.getElementById('auth-toggle-btn').innerText = isSignUpMode ? "Already have an account? Log In" : "Don't have an account? Sign Up";
+        };
+
+        window.handleAuth = async () => {
+            const email = document.getElementById('auth-email').value;
+            const pass = document.getElementById('auth-password').value;
+            const btn = document.getElementById('auth-main-btn');
+
+            if (!email || !pass) return alert("Please fill in all fields.");
+            btn.disabled = true;
+            btn.innerText = "Processing...";
+
+            try {
+                if (isSignUpMode) {
+                    await createUserWithEmailAndPassword(auth, email, pass);
+                } else {
+                    await signInWithEmailAndPassword(auth, email, pass);
+                }
+            } catch (e) {
+                alert("Auth Error: " + e.message);
+            } finally {
+                btn.disabled = false;
+                btn.innerText = isSignUpMode ? "Sign Up" : "Log In";
+            }
+        };
+
+        window.signOutUser = () => signOut(auth);
+
+        onAuthStateChanged(auth, (user) => {
+            if (user) {
+                currentUser = user;
+                document.getElementById('auth-screen').classList.add('hidden');
+                document.getElementById('app-screen').classList.remove('hidden');
+                document.getElementById('user-display-name').innerText = user.email.split('@')[0];
+                setupHistoryListener();
+            } else {
+                currentUser = null;
+                document.getElementById('auth-screen').classList.remove('hidden');
+                document.getElementById('app-screen').classList.add('hidden');
+            }
+        });
+
+        // --- HELPERS ---
+        window.renderMath = (element) => {
+            if (window.renderMathInElement) {
+                window.renderMathInElement(element, {
+                    delimiters: [
+                        {left: '$$', right: '$$', display: true},
+                        {left: '$', right: '$', display: false},
+                        {left: '\\(', right: '\\)', display: false},
+                        {left: '\\[', right: '\\]', display: true}
+                    ],
+                    throwOnError: false
+                });
+            }
+        };
+
+        // --- AI LOGIC ---
+        async function askAI(promptText, isInternalRequest = false) {
+            const tutorContext = "You are a professional student tutor. Help the user learn, keep answers simple, encouraging, and safe. Use LaTeX for math, wrapped in $ for inline and $$ for display.";
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${geminiKey}`;
+            const fullPrompt = isInternalRequest ? promptText : `${tutorContext}\n\nQuestion: ${promptText}`;
+
+            try {
+                const res = await fetch(url, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ contents: [{ parts: [{ text: fullPrompt }] }] })
+                });
+                if (!res.ok) throw new Error("Connection Error");
+                const data = await res.json();
+                return data.candidates[0].content.parts[0].text;
+            } catch (e) { return "I'm having a hard time connecting! Please try again later."; }
+        }
+
+        // --- FIRESTORE ---
+        function setupHistoryListener() {
+            if (!currentUser) return;
+            const path = collection(db, 'artifacts', appId, 'users', currentUser.uid, 'history');
+            onSnapshot(path, (snap) => {
+                const list = document.getElementById('history-list');
+                list.innerHTML = '';
+                snap.docs.forEach(d => {
+                    const btn = document.createElement('button');
+                    btn.className = "w-full text-left px-3 py-2 rounded-xl text-xs hover:bg-indigo-800 dark:hover:bg-slate-800 truncate mb-1 transition-colors";
+                    btn.innerText = d.data().topic;
+                    btn.onclick = () => loadSession(d.id, d.data().topic);
+                    list.appendChild(btn);
+                });
+            });
+        }
+
+        async function loadSession(id, topic) {
+            currentChatId = id;
+            document.getElementById('current-topic').innerText = topic;
+            const container = document.getElementById('chat-container');
+            container.innerHTML = `<div class='text-center py-4 text-slate-400 text-[10px]'>Loading session...</div>`;
+
+            try {
+                const msgPath = collection(db, 'artifacts', appId, 'users', currentUser.uid, 'messages');
+                const qSnap = await getDocs(msgPath);
+                container.innerHTML = '';
+                
+                // Fetch all messages and filter locally (Rule 2)
+                const messages = qSnap.docs
+                    .map(d => d.data())
+                    .filter(m => m.chatId === id)
+                    .sort((a,b) => a.time - b.time);
+
+                if (messages.length === 0) {
+                    addMessage('ai', "Ready to continue!");
+                } else {
+                    messages.forEach(msg => addMessage(msg.role, msg.text, false));
+                    // Update last response for flashcards
+                    const lastAi = [...messages].reverse().find(m => m.role === 'ai');
+                    if (lastAi) lastAiResponse = lastAi.text;
+                }
+            } catch (e) { 
+                console.error("Load History Error:", e);
+                container.innerHTML = "Error loading history."; 
+            }
+        }
+
+        async function logData(role, text) {
+            if (!currentUser) return;
+            try {
+                const msgPath = collection(db, 'artifacts', appId, 'users', currentUser.uid, 'messages');
+                await addDoc(msgPath, { chatId: currentChatId, role, text, time: Date.now() });
+                
+                if (role === 'user') {
+                    const histRef = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'history', currentChatId);
+                    await setDoc(histRef, { topic: text.substring(0, 25) + "...", time: Date.now() }, { merge: true });
+                }
+            } catch (e) {
+                console.error("Save Data Error:", e);
+            }
+        }
+
+        // --- LIVE TYPING ---
+        async function typeMessage(text) {
+            const container = document.getElementById('chat-container');
+            const div = document.createElement('div');
+            div.className = "flex justify-start fade-in";
+            
+            const messageId = "ai-typing-" + Date.now();
+            div.innerHTML = `<div id="${messageId}" class="max-w-[85%] md:max-w-[70%] p-5 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 rounded-3xl rounded-tl-none border border-slate-100 dark:border-slate-800 shadow-sm prose prose-sm dark:prose-invert"></div>`;
+            container.appendChild(div);
+            
+            const msgEl = document.getElementById(messageId);
+            let index = 0;
+            const speed = 20; // Slightly slower for readability
+            const words = text.split(' ');
+            
+            return new Promise((resolve) => {
+                const interval = setInterval(() => {
+                    if (index >= words.length) {
+                        clearInterval(interval);
+                        msgEl.innerHTML = marked.parse(text);
+                        renderMath(msgEl);
+                        resolve();
+                        return;
+                    }
+                    
+                    const partialText = words.slice(0, index + 1).join(' ');
+                    msgEl.innerHTML = marked.parse(partialText);
+                    
+                    // Trigger math rendering periodically without full parse
+                    if (index % 10 === 0) renderMath(msgEl);
+                    
+                    index++;
+                    container.scrollTo({ top: container.scrollHeight, behavior: 'auto' });
+                }, speed);
+            });
+        }
+
+        function addMessage(role, text, shouldLog = true) {
+            const container = document.getElementById('chat-container');
+            const div = document.createElement('div');
+            div.className = `flex ${role === 'user' ? 'justify-end' : 'justify-start'} fade-in`;
+            const color = role === 'user' ? 'bg-indigo-600 text-white rounded-3xl rounded-tr-none' : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 rounded-3xl rounded-tl-none border border-slate-100 dark:border-slate-800 shadow-sm';
+            
+            div.innerHTML = `<div class="max-w-[85%] p-5 ${color} prose prose-sm dark:prose-invert">${marked.parse(text)}</div>`;
+            container.appendChild(div);
+            renderMath(div);
+            container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
+            if (shouldLog) logData(role, text);
+        }
+
+        function showLoading() {
+            const container = document.getElementById('chat-container');
+            const div = document.createElement('div');
+            div.id = 'ai-loading';
+            div.className = 'flex justify-start fade-in';
+            div.innerHTML = `<div class="typing-indicator bg-white dark:bg-slate-900 border dark:border-slate-800 shadow-sm"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>`;
+            container.appendChild(div);
+            container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
+        }
+
+        async function sendMessage() {
+            const input = document.getElementById('user-input');
+            const btn = document.getElementById('send-btn');
+            const text = input.value.trim();
+            if (!text || btn.disabled) return;
+
+            input.value = '';
+            btn.disabled = true;
+            addMessage('user', text);
+
+            showLoading();
+            const response = await askAI(text);
+            const loadingEl = document.getElementById('ai-loading');
+            if (loadingEl) loadingEl.remove();
+
+            if (response) {
+                lastAiResponse = response;
+                await typeMessage(response);
+                logData('ai', response);
+            }
+            btn.disabled = false;
+        }
+
+        // --- TIMER & FLASHCARDS ---
+        let timerSeconds = 1500;
+        let timerInterval = null;
+        window.toggleTimer = () => {
+            const btn = document.getElementById('timer-btn');
+            if (timerInterval) { clearInterval(timerInterval); timerInterval = null; btn.innerText = 'Start'; }
+            else { timerInterval = setInterval(() => { timerSeconds--; updateTimer(); if(timerSeconds<=0){ resetTimer(); alert("Break time!"); } }, 1000); btn.innerText = 'Pause'; }
+        };
+        window.resetTimer = () => { clearInterval(timerInterval); timerInterval = null; timerSeconds = 1500; updateTimer(); document.getElementById('timer-btn').innerText = 'Start'; };
+        function updateTimer() { const m=Math.floor(timerSeconds/60), s=timerSeconds%60; document.getElementById('timer-display').innerText = `${m}:${s.toString().padStart(2,'0')}`; }
+
+        window.generateFlashcards = async () => {
+            if (!lastAiResponse) return alert("Ask a study question first!");
+            const overlay = document.getElementById('flashcard-overlay');
+            const content = document.getElementById('flashcards-content');
+            overlay.classList.remove('hidden');
+            
+            // Check for existing flashcards for this specific chatId first
+            try {
+                const flashPath = collection(db, 'artifacts', appId, 'users', currentUser.uid, 'flashcards');
+                const qSnap = await getDocs(flashPath);
+                // Simple local filter (Rule 2)
+                const existing = qSnap.docs.find(d => d.data().chatId === currentChatId);
+                
+                if (existing) {
+                    renderCards(existing.data().cards);
+                    return;
+                }
+            } catch (e) { console.error("Load Flashcards Error:", e); }
+
+            content.innerHTML = '<div class="text-center py-10"><i class="fas fa-brain fa-spin text-amber-500 text-3xl mb-4"></i><p class="animate-pulse text-slate-400">Creating custom cards...</p></div>';
+            
+            const prompt = `Based on our session, create 3 flashcards. Output ONLY a raw JSON array: [{"q":"...","a":"..."}]. Content: ${lastAiResponse}`;
+            const jsonStr = await askAI(prompt, true);
+            
+            try {
+                const cleaned = jsonStr.replace(/```json/g, '').replace(/```/g, '').trim();
+                const cards = JSON.parse(cleaned);
+                
+                // Save new cards to Firestore
+                const flashPath = collection(db, 'artifacts', appId, 'users', currentUser.uid, 'flashcards');
+                await addDoc(flashPath, { chatId: currentChatId, cards, time: Date.now() });
+                
+                renderCards(cards);
+            } catch(e) { 
+                console.error("Flashcard Gen Error:", e);
+                content.innerHTML = '<div class="text-center p-6 text-red-500">I had trouble creating cards for this topic. Try asking me to explain a concept first!</div>'; 
+            }
+        };
+
+        function renderCards(cards) {
+            const content = document.getElementById('flashcards-content');
+            content.innerHTML = '';
+            cards.forEach(c => {
+                const el = document.createElement('div');
+                el.className = "flashcard";
+                el.innerHTML = `
+                    <div class="flashcard-inner">
+                        <div class="flashcard-front">Q: ${c.q}</div>
+                        <div class="flashcard-back">A: ${c.a}</div>
+                    </div>
+                `;
+                el.onclick = () => el.classList.toggle('flipped');
+                content.appendChild(el);
+                renderMath(el);
+            });
+        }
+
+        window.closeFlashcards = () => document.getElementById('flashcard-overlay').classList.add('hidden');
+        window.createNewChat = () => { 
+            currentChatId = 'session-' + Date.now(); 
+            document.getElementById('chat-container').innerHTML = ''; 
+            document.getElementById('current-topic').innerText = "New Session"; 
+            addMessage('ai', "New session! What's our topic?"); 
+        };
+
+        document.getElementById('send-btn').onclick = sendMessage;
+        document.getElementById('user-input').onkeydown = (e) => { 
+            if(e.key === 'Enter' && !e.shiftKey) { 
+                e.preventDefault(); 
+                sendMessage(); 
+            } 
+        };
+
+    </script>
+</body>
+</html>
